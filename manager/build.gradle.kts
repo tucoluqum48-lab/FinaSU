@@ -27,9 +27,9 @@ fun getGitDescribe(): String {
 
 // 与官方 v1.6.5 对齐（自建版固定版本号）
 fun getVersionCode(): Int {
-    return 33245  // FIXED_MANAGER_VERSION
+    return 33261  // FIXED_MANAGER_VERSION
 }
 
 fun getVersionName(): String {
-    return "v1.8.3"  // FIXED_MANAGER_VERSION
+    return "v1.8.4"  // FIXED_MANAGER_VERSION
 }
