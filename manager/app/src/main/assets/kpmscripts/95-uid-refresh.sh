@@ -32,7 +32,10 @@ resolve_uids() {
     else
         PMDUMP=$(pm list packages -U 2>/dev/null)
         for p in $1; do
-            echo "$PMDUMP" | sed -n "s/^package:$p uid:\([0-9]*\).*/\1/p" | head -1
+            u=$(echo "$PMDUMP" | sed -n "s/^package:$p uid:\([0-9]*\).*/\1/p" | head -1)
+            # UIDNORM：工作资料/分身归一
+            [ -n "$u" ] && [ "$u" -ge 100000 ] 2>/dev/null && u=$((u % 100000))
+            echo "$u"
         done | sort -n -u | tr '\n' ' '
     fi
 }
