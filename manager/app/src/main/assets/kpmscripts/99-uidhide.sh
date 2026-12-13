@@ -43,6 +43,8 @@ PMDUMP=$(pm list packages -U 2>/dev/null)
 UIDS=""
 for p in $PKGS; do
     u=$(echo "$PMDUMP" | sed -n "s/^package:$p uid:\([0-9]*\).*/\1/p" | head -1)
+    # UIDNORM：工作资料/分身 uid 形如 1010101，取 %100000 回到主用户空间
+    [ -n "$u" ] && [ "$u" -ge 100000 ] 2>/dev/null && u=$((u % 100000))
     [ -n "$u" ] && UIDS="$UIDS $u"
 done
 UIDS=$(echo $UIDS | tr ' ' '\n' | sort -u | tr '\n' ' ')
