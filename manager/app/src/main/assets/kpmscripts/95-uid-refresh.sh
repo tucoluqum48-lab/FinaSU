@@ -19,6 +19,7 @@ CTL=/proc/oplus_mem_zone
 LOG=/data/adb/kpm-tool/uidhide.log
 STATE=/data/adb/kpm-tool/uid_sig
 PKGLIST=/data/system/packages.list
+KP=/data/adb/kpm-tool/bin/kpatch
 
 [ -w "$CTL" ] || exit 0
 
@@ -84,6 +85,10 @@ while true; do
                 if echo "puid clear" > "$CTL" 2>/dev/null; then
                     rm -f "$STATE"
                     echo "$(date) refresh: HMA 名单为空，已清空内核过滤" >> "$LOG"
+                    if [ -x "$KP" ] && "$KP" kpm list 2>/dev/null | grep -q "^UidHide$"; then
+                        "$KP" kpm ctl0 UidHide "clear" >> "$LOG" 2>&1
+                        echo "$(date) refresh: UidHide.kpm 名单已清空" >> "$LOG"
+                    fi
                 fi
             elif [ -n "$PKGS" ]; then
                 SIG=$(echo "$PKGS" | md5sum | cut -d' ' -f1)
@@ -96,9 +101,17 @@ while true; do
                     CNT="$(echo $UIDS | wc -w) 条"
                     if echo "$CMD" > "$CTL" 2>/dev/null; then
                         # v12：不再下发 papp（内核侧包名列表会周期回填 uid，无法运行期清空）
-                        [ "$MODE" = new ] && echo "papp clear" > "$CTL" 2>/dev/null
+                        # 也不补发空 puid（会把刚下发的位图清掉）
                         echo "$SIG" > "$STATE"
                         echo "$(date) refresh: 已重推 $CNT" >> "$LOG"
+                        # 同步下发到 UidHide.kpm（模块在才做，没有不影响内核层）
+                        if [ -x "$KP" ] && "$KP" kpm list 2>/dev/null | grep -q "^UidHide$"; then
+                            "$KP" kpm ctl0 UidHide "clear" >> "$LOG" 2>&1
+                            for u in $UIDS; do
+                                "$KP" kpm ctl0 UidHide "add $u" >> "$LOG" 2>&1
+                            done
+                            echo "$(date) refresh: UidHide.kpm 已重推 $CNT" >> "$LOG"
+                        fi
                     fi
                 fi
             fi
