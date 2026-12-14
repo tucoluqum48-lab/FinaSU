@@ -10,7 +10,7 @@
 #   ② 包名列表的 md5 与 uid_sig 比对，不同才重算 uid 并下发
 #   → 跟随延迟 ≤60 秒，常态开销接近 0
 #
-# 下发内容：puid（直接填位图，立即生效）+ papp（内核侧周期跟随，仅 2.4.0）
+# 下发内容：仅 puid（位图，立即生效）；v12 起不再下发 papp
 # 单实例保护：/data/adb/kpm-tool/.refresh.lock + cmdline 校验
 #             （只判断 PID 会被复用误导：锁文件跨重启保留，PID 会撞上别的进程）
 
@@ -95,7 +95,8 @@ while true; do
                     CMD="puid $(echo $UIDS)"
                     CNT="$(echo $UIDS | wc -w) 条"
                     if echo "$CMD" > "$CTL" 2>/dev/null; then
-                        [ "$MODE" = new ] && echo "papp $(echo $PKGS)" > "$CTL" 2>/dev/null
+                        # v12：不再下发 papp（内核侧包名列表会周期回填 uid，无法运行期清空）
+                        [ "$MODE" = new ] && echo "papp clear" > "$CTL" 2>/dev/null
                         echo "$SIG" > "$STATE"
                         echo "$(date) refresh: 已重推 $CNT" >> "$LOG"
                     fi
