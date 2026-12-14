@@ -12,7 +12,8 @@
 #   v8  ：包名驱动 + 白名单
 #   v10 ：曾只发 puid —— 当时误判 papp 无效（真实原因是我们保护逻辑的
 #         bitmap_empty 单位写错：传了 BITMAP_LEN(157) 而非 UID_NUM(10000)）
-#   v11 ：恢复 puid + papp 双发
+#   v11 ：恢复 puid + papp 双发（已废弃）
+#   v12 ：只用 puid，papp 下发全部移除并主动 clear（Fgetpriority 排查结论）
 #         · puid <uid...>   直接按 uid 填位图，立即生效
 #         · papp <包名...>  内核解析包名，自己周期跟随（补丁已修好）
 #         · sallow <包名...> 白名单（2.4.0 按包名），名单内 app 不受 strict 位影响
@@ -43,7 +44,7 @@ PMDUMP=$(pm list packages -U 2>/dev/null)
 UIDS=""
 for p in $PKGS; do
     u=$(echo "$PMDUMP" | sed -n "s/^package:$p uid:\([0-9]*\).*/\1/p" | head -1)
-    # UIDNORM：工作资料/分身 uid 形如 1010101，取 %100000 回到主用户空间
+    # UIDNORM：工作资料/分身的 uid 形如 1010101，取 %100000 回到主用户空间
     [ -n "$u" ] && [ "$u" -ge 100000 ] 2>/dev/null && u=$((u % 100000))
     [ -n "$u" ] && UIDS="$UIDS $u"
 done
@@ -72,12 +73,13 @@ if [ -w "$CTL" ] && [ "$MODE" != none ]; then
         && echo "内核 puid 已下发: $(echo $UIDS | wc -w) 条" >> "$LOG" \
         || echo "内核 puid 下发失败" >> "$LOG"
 
-    # 双发：puid 立即生效（直接填位图），papp 让内核自己周期跟随
-    #（papp 之前"无效"是我们保护逻辑的单位写错，已修：BITMAP_LEN → UID_NUM）
+    # v12：只用 puid（位图），彻底去掉 papp
+    # 原因：papp 的包名列表在内核里会周期回填 uid，运行期无法真正清空，
+    #       实测会持续暴露"uid 存在性矛盾"（春秋 Fgetpriority）
     if [ "$MODE" = new ]; then
-        echo "papp $(echo $PKGS)" > "$CTL" 2>>"$LOG" \
-            && echo "内核 papp 已下发: $(echo $PKGS | wc -w) 个包名（内核侧跟随）" >> "$LOG" \
-            || echo "内核 papp 下发失败（不影响 puid 已生效的过滤）" >> "$LOG"
+        echo "papp clear" > "$CTL" 2>>"$LOG" \
+            && echo "已清理内核侧 papp 列表（v12 起只用 puid）" >> "$LOG" \
+            || true
     fi
 
     # 4c. sus_path 白名单：这些 uid 不受隐藏影响（默认空，按需放开）
