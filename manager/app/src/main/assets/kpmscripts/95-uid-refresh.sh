@@ -10,7 +10,7 @@
 #   ② 包名列表的 md5 与 uid_sig 比对，不同才重算 uid 并下发
 #   → 跟随延迟 ≤60 秒，常态开销接近 0
 #
-# 下发内容：v13 优先走 supercall 按包名（susfs_prio）；失败回退节点 puid（v12）
+# 下发内容：v14 只走 supercall 按包名（susfs_prio）；节点 puid 已移除
 # 单实例保护：/data/adb/kpm-tool/.refresh.lock + cmdline 校验
 #             （只判断 PID 会被复用误导：锁文件跨重启保留，PID 会撞上别的进程）
 
@@ -88,9 +88,7 @@ while true; do
                     OUT=$("$SPRIO" "," 2>&1)
                     case "$OUT" in *"err=0"*) CLR=1; echo "$(date) refresh: supercall 已清空内核过滤 [$OUT]" >> "$LOG" ;; esac
                 fi
-                if [ "$CLR" != 1 ]; then
-                    echo "puid clear" > "$CTL" 2>/dev/null && echo "$(date) refresh: 节点 puid clear 已清空内核过滤" >> "$LOG"
-                fi
+                [ "$CLR" = 1 ] || echo "$(date) refresh: supercall 清空失败（puid 已移除）" >> "$LOG"
                 rm -f "$STATE"
                 if [ -x "$KP" ] && "$KP" kpm list 2>/dev/null | grep -q "^UidHide$"; then
                     "$KP" kpm ctl0 UidHide "clear" >> "$LOG" 2>&1
@@ -103,8 +101,6 @@ while true; do
                 # 双发：puid 立即生效，papp 供内核周期跟随
                 if [ "$SIG" != "$OLD" ] && [ -n "$PKGS" ]; then
                     UIDS=$(resolve_uids "$PKGS")
-                    CMD="puid $(echo $UIDS)"
-                    CNT="$(echo $UIDS | wc -w) 条"
                     PUSHED=0
                     if [ -x "$SPRIO" ]; then
                         CSV=$(echo $PKGS | tr ' ' ',')
@@ -115,7 +111,7 @@ while true; do
                         esac
                     fi
                     if [ "$PUSHED" != 1 ]; then
-                        echo "$CMD" > "$CTL" 2>/dev/null && PUSHED=1 && echo "$(date) refresh: 已重推(回退) $CNT" >> "$LOG"
+                        echo "$(date) refresh: supercall 重推失败（puid 已移除）" >> "$LOG"
                     fi
                     if [ "$PUSHED" = 1 ]; then
                         echo "$SIG" > "$STATE"
@@ -125,7 +121,7 @@ while true; do
                             for u in $UIDS; do
                                 "$KP" kpm ctl0 UidHide "add $u" >> "$LOG" 2>&1
                             done
-                            echo "$(date) refresh: UidHide.kpm 已重推 $CNT" >> "$LOG"
+                            echo "$(date) refresh: UidHide.kpm 已重推 $(echo $UIDS | wc -w) 条" >> "$LOG"
                         fi
                     fi
                 fi
