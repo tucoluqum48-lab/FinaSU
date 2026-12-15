@@ -10,7 +10,7 @@
 #   ② 包名列表的 md5 与 uid_sig 比对，不同才重算 uid 并下发
 #   → 跟随延迟 ≤60 秒，常态开销接近 0
 #
-# 下发内容：仅 puid（位图，立即生效）；v12 起不再下发 papp
+# 下发内容：v13 优先走 supercall 按包名（susfs_prio）；失败回退节点 puid（v12）
 # 单实例保护：/data/adb/kpm-tool/.refresh.lock + cmdline 校验
 #             （只判断 PID 会被复用误导：锁文件跨重启保留，PID 会撞上别的进程）
 
@@ -20,6 +20,7 @@ LOG=/data/adb/kpm-tool/uidhide.log
 STATE=/data/adb/kpm-tool/uid_sig
 PKGLIST=/data/system/packages.list
 KP=/data/adb/kpm-tool/bin/kpatch
+SPRIO=/data/adb/kpm-tool/susfs_prio
 
 [ -w "$CTL" ] || exit 0
 
@@ -81,14 +82,19 @@ while true; do
             PKGS=$(sed -n 's/.*"appList":\[\([^]]*\)\].*/\1/p' "$HMA" 2>/dev/null \
                 | tr ',' ' ' | tr -d '"' | tr -s ' ')
             if [ -z "$PKGS" ]; then
-                # HMA 名单为空 → 清掉内核里的旧过滤，避免幽灵条目
-                if echo "puid clear" > "$CTL" 2>/dev/null; then
-                    rm -f "$STATE"
-                    echo "$(date) refresh: HMA 名单为空，已清空内核过滤" >> "$LOG"
-                    if [ -x "$KP" ] && "$KP" kpm list 2>/dev/null | grep -q "^UidHide$"; then
-                        "$KP" kpm ctl0 UidHide "clear" >> "$LOG" 2>&1
-                        echo "$(date) refresh: UidHide.kpm 名单已清空" >> "$LOG"
-                    fi
+                # HMA 名单为空 → 清掉内核里的旧过滤（v13：supercall 发 "," 清空；失败回退 puid clear）
+                CLR=0
+                if [ -x "$SPRIO" ]; then
+                    OUT=$("$SPRIO" "," 2>&1)
+                    case "$OUT" in *"err=0"*) CLR=1; echo "$(date) refresh: supercall 已清空内核过滤 [$OUT]" >> "$LOG" ;; esac
+                fi
+                if [ "$CLR" != 1 ]; then
+                    echo "puid clear" > "$CTL" 2>/dev/null && echo "$(date) refresh: 节点 puid clear 已清空内核过滤" >> "$LOG"
+                fi
+                rm -f "$STATE"
+                if [ -x "$KP" ] && "$KP" kpm list 2>/dev/null | grep -q "^UidHide$"; then
+                    "$KP" kpm ctl0 UidHide "clear" >> "$LOG" 2>&1
+                    echo "$(date) refresh: UidHide.kpm 名单已清空" >> "$LOG"
                 fi
             elif [ -n "$PKGS" ]; then
                 SIG=$(echo "$PKGS" | md5sum | cut -d' ' -f1)
@@ -99,11 +105,20 @@ while true; do
                     UIDS=$(resolve_uids "$PKGS")
                     CMD="puid $(echo $UIDS)"
                     CNT="$(echo $UIDS | wc -w) 条"
-                    if echo "$CMD" > "$CTL" 2>/dev/null; then
-                        # v12：不再下发 papp（内核侧包名列表会周期回填 uid，无法运行期清空）
-                        # 也不补发空 puid（会把刚下发的位图清掉）
+                    PUSHED=0
+                    if [ -x "$SPRIO" ]; then
+                        CSV=$(echo $PKGS | tr ' ' ',')
+                        OUT=$("$SPRIO" "$CSV" 2>&1)
+                        case "$OUT" in
+                            *"err=0"*) PUSHED=1; echo "$(date) refresh: supercall 已重推 $(echo $PKGS | wc -w) 包 [$OUT]" >> "$LOG" ;;
+                            *) echo "$(date) refresh: supercall 失败 $OUT，回退 puid" >> "$LOG" ;;
+                        esac
+                    fi
+                    if [ "$PUSHED" != 1 ]; then
+                        echo "$CMD" > "$CTL" 2>/dev/null && PUSHED=1 && echo "$(date) refresh: 已重推(回退) $CNT" >> "$LOG"
+                    fi
+                    if [ "$PUSHED" = 1 ]; then
                         echo "$SIG" > "$STATE"
-                        echo "$(date) refresh: 已重推 $CNT" >> "$LOG"
                         # 同步下发到 UidHide.kpm（模块在才做，没有不影响内核层）
                         if [ -x "$KP" ] && "$KP" kpm list 2>/dev/null | grep -q "^UidHide$"; then
                             "$KP" kpm ctl0 UidHide "clear" >> "$LOG" 2>&1
