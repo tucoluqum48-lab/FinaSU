@@ -8,16 +8,20 @@
 #      → kpatch ctl0 UidHide，模块不在就跳过
 #
 # 数据源：HMA-OSS 黑名单（唯一的真相来源，改 HMA 即可）
-# 由 dsh 生成，当前 v11
+# 由 dsh 生成，当前 v13
 #   v8  ：包名驱动 + 白名单
 #   v10 ：曾只发 puid —— 当时误判 papp 无效（真实原因是我们保护逻辑的
 #         bitmap_empty 单位写错：传了 BITMAP_LEN(157) 而非 UID_NUM(10000)）
 #   v11 ：恢复 puid + papp 双发（已废弃）
 #   v12 ：只用 puid，papp 下发全部移除并主动 clear（Fgetpriority 排查结论）
+#   v13 ：改走 supercall（CMD_SUSFS_SET_PRIORITY_UID_FILTER，按包名）= 管理器同一条路
+#         · /data/adb/kpm-tool/susfs_prio <pkg,pkg,...>（裸 reboot syscall）
+#         · 失败时回退 v12 的节点 puid
 #         · puid <uid...>   直接按 uid 填位图，立即生效
 #         · papp <包名...>  内核解析包名，自己周期跟随（补丁已修好）
 #         · sallow <包名...> 白名单（2.4.0 按包名），名单内 app 不受 strict 位影响
 KP=/data/adb/kpm-tool/bin/kpatch
+SPRIO=/data/adb/kpm-tool/susfs_prio
 CTL=/proc/oplus_mem_zone
 [ -e "$CTL" ] || CTL=/proc/susfs_hide_modules
 LOG=/data/adb/kpm-tool/uidhide.log
@@ -67,19 +71,33 @@ if [ -w "$CTL" ]; then
     esac
 fi
 
-if [ -w "$CTL" ] && [ "$MODE" != none ]; then
-    # 4a. 只下发 puid（直接按 uid 填位图，确定生效）
+# 4. 内核下发：v13 优先走 supercall 按包名（与管理器同一条路径）
+PUSHED=0
+if [ -x "$SPRIO" ]; then
+    CSV=$(echo $PKGS | tr ' ' ',')
+    OUT=$("$SPRIO" "$CSV" 2>&1)
+    case "$OUT" in
+        *"err=0"*)
+            PUSHED=1
+            echo "supercall(按包名) 已下发: $(echo $PKGS | wc -w) 包  [$OUT]" >> "$LOG"
+            ;;
+        *)
+            echo "supercall 下发失败: $OUT" >> "$LOG"
+            ;;
+    esac
+else
+    echo "susfs_prio 不存在，回退节点 puid" >> "$LOG"
+fi
+
+# 4b. 回退：节点 puid（v12 路径）
+if [ "$PUSHED" != 1 ] && [ -w "$CTL" ] && [ "$MODE" != none ]; then
     echo "puid $(echo $UIDS)" > "$CTL" 2>>"$LOG" \
-        && echo "内核 puid 已下发: $(echo $UIDS | wc -w) 条" >> "$LOG" \
+        && echo "内核 puid 已下发(回退): $(echo $UIDS | wc -w) 条" >> "$LOG" \
         || echo "内核 puid 下发失败" >> "$LOG"
+fi
 
-    # v12：只用 puid（位图），不再下发 papp
-    # 原因：papp 的包名列表在内核里会周期回填 uid，运行期无法真正清空，
-    #       实测会持续暴露"uid 存在性矛盾"（春秋 Fgetpriority）
-    # 注意：不要在这里补发空 puid，否则会把刚下发的位图清掉
-    echo "v12：仅 puid 生效（未下发 papp）" >> "$LOG"
-
-    # 4c. sus_path 白名单：这些 uid 不受隐藏影响（默认空，按需放开）
+# 4c. sus_path 白名单（默认空，按需放开）
+if [ -w "$CTL" ] && [ "$MODE" != none ]; then
     if [ -r /data/adb/kpm-tool/sus_allow.txt ]; then
         ALLOW=$(tr '\n' ' ' < /data/adb/kpm-tool/sus_allow.txt | tr -s ' ')
         if [ -n "$ALLOW" ]; then
@@ -87,8 +105,6 @@ if [ -w "$CTL" ] && [ "$MODE" != none ]; then
                 && echo "sallow 已下发: $ALLOW" >> "$LOG"
         fi
     fi
-else
-    echo "控制节点不可写（$CTL），跳过内核下发" >> "$LOG"
 fi
 
 # 5. 下发到 UidHide.kpm（可选：模块没装就跳过，不影响内核那层）
