@@ -3,17 +3,18 @@
 #
 # 两个接收方（互相独立，谁在谁干活）：
 #   ① 内核 priority uid filter（setpriority / getpriority / ioprio_set / ioprio_get）
-#      → 写 /proc/oplus_mem_zone 的 puid 命令，不依赖任何 KPM
+#      → supercall CMD_SUSFS_SET_PRIORITY_UID_FILTER（susfs_prio，按包名），不依赖任何 KPM
 #   ② UidHide.kpm（只管 getpriority）
 #      → kpatch ctl0 UidHide，模块不在就跳过
 #
 # 数据源：HMA-OSS 黑名单（唯一的真相来源，改 HMA 即可）
-# 由 dsh 生成，当前 v13
+# 由 dsh 生成，当前 v14
 #   v8  ：包名驱动 + 白名单
 #   v10 ：曾只发 puid —— 当时误判 papp 无效（真实原因是我们保护逻辑的
 #         bitmap_empty 单位写错：传了 BITMAP_LEN(157) 而非 UID_NUM(10000)）
 #   v11 ：恢复 puid + papp 双发（已废弃）
 #   v12 ：只用 puid，papp 下发全部移除并主动 clear（Fgetpriority 排查结论）
+#   v14 ：去掉节点 puid 回退（内核节点已移除 puid 命令），只走 supercall
 #   v13 ：改走 supercall（CMD_SUSFS_SET_PRIORITY_UID_FILTER，按包名）= 管理器同一条路
 #         · /data/adb/kpm-tool/susfs_prio <pkg,pkg,...>（裸 reboot syscall）
 #         · 失败时回退 v12 的节点 puid
@@ -86,14 +87,12 @@ if [ -x "$SPRIO" ]; then
             ;;
     esac
 else
-    echo "susfs_prio 不存在，回退节点 puid" >> "$LOG"
+    echo "susfs_prio 不存在（v14 无回退）" >> "$LOG"
 fi
 
-# 4b. 回退：节点 puid（v12 路径）
-if [ "$PUSHED" != 1 ] && [ -w "$CTL" ] && [ "$MODE" != none ]; then
-    echo "puid $(echo $UIDS)" > "$CTL" 2>>"$LOG" \
-        && echo "内核 puid 已下发(回退): $(echo $UIDS | wc -w) 条" >> "$LOG" \
-        || echo "内核 puid 下发失败" >> "$LOG"
+# 4b. v14：不再回退节点 puid（内核节点已移除该命令）
+if [ "$PUSHED" != 1 ]; then
+    echo "内核下发失败（supercall），无回退（puid 已移除）" >> "$LOG"
 fi
 
 # 4c. sus_path 白名单（默认空，按需放开）
