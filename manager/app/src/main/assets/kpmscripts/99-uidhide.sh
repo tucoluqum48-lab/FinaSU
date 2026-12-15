@@ -8,13 +8,14 @@
 #      → kpatch ctl0 UidHide，模块不在就跳过
 #
 # 数据源：HMA-OSS 黑名单（唯一的真相来源，改 HMA 即可）
-# 由 dsh 生成，当前 v14
+# 由 dsh 生成，当前 v15
 #   v8  ：包名驱动 + 白名单
 #   v10 ：曾只发 puid —— 当时误判 papp 无效（真实原因是我们保护逻辑的
 #         bitmap_empty 单位写错：传了 BITMAP_LEN(157) 而非 UID_NUM(10000)）
 #   v11 ：恢复 puid + papp 双发（已废弃）
 #   v12 ：只用 puid，papp 下发全部移除并主动 clear（Fgetpriority 排查结论）
-#   v14 ：去掉节点 puid 回退（内核节点已移除 puid 命令），只走 supercall
+#   v15 ：去掉 sus_allow.txt 的 sallow 节点段（内核节点不再接受 sallow）
+#   v14 ：去掉节点 puid 回退
 #   v13 ：改走 supercall（CMD_SUSFS_SET_PRIORITY_UID_FILTER，按包名）= 管理器同一条路
 #         · /data/adb/kpm-tool/susfs_prio <pkg,pkg,...>（裸 reboot syscall）
 #         · 失败时回退 v12 的节点 puid
@@ -95,16 +96,6 @@ if [ "$PUSHED" != 1 ]; then
     echo "内核下发失败（supercall），无回退（puid 已移除）" >> "$LOG"
 fi
 
-# 4c. sus_path 白名单（默认空，按需放开）
-if [ -w "$CTL" ] && [ "$MODE" != none ]; then
-    if [ -r /data/adb/kpm-tool/sus_allow.txt ]; then
-        ALLOW=$(tr '\n' ' ' < /data/adb/kpm-tool/sus_allow.txt | tr -s ' ')
-        if [ -n "$ALLOW" ]; then
-            echo "sallow $ALLOW" > "$CTL" 2>>"$LOG" \
-                && echo "sallow 已下发: $ALLOW" >> "$LOG"
-        fi
-    fi
-fi
 
 # 5. 下发到 UidHide.kpm（可选：模块没装就跳过，不影响内核那层）
 if [ -x "$KP" ] && "$KP" kpm list 2>/dev/null | grep -q "^UidHide$"; then
