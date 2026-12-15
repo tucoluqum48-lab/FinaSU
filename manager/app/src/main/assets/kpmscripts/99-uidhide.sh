@@ -73,14 +73,11 @@ if [ -w "$CTL" ] && [ "$MODE" != none ]; then
         && echo "内核 puid 已下发: $(echo $UIDS | wc -w) 条" >> "$LOG" \
         || echo "内核 puid 下发失败" >> "$LOG"
 
-    # v12：只用 puid（位图），彻底去掉 papp
+    # v12：只用 puid（位图），不再下发 papp
     # 原因：papp 的包名列表在内核里会周期回填 uid，运行期无法真正清空，
     #       实测会持续暴露"uid 存在性矛盾"（春秋 Fgetpriority）
-    if [ "$MODE" = new ]; then
-        echo "papp clear" > "$CTL" 2>>"$LOG" \
-            && echo "已清理内核侧 papp 列表（v12 起只用 puid）" >> "$LOG" \
-            || true
-    fi
+    # 注意：不要在这里补发空 puid，否则会把刚下发的位图清掉
+    echo "v12：仅 puid 生效（未下发 papp）" >> "$LOG"
 
     # 4c. sus_path 白名单：这些 uid 不受隐藏影响（默认空，按需放开）
     if [ -r /data/adb/kpm-tool/sus_allow.txt ]; then
