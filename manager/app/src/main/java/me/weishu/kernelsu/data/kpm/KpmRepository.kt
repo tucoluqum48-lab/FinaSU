@@ -48,6 +48,8 @@ class KpmRepository(private val context: android.content.Context) {
             "96-hide-ko.sh" to "/data/adb/service.d/96-hide-ko.sh",
             // uid 名单自动跟随：每 60 秒看一次 packages.list mtime，变了就重推 puid
             "95-uid-refresh.sh" to "/data/adb/service.d/95-uid-refresh.sh",
+            // 脚本侧 supercall 助手（按包名下发优先级 UID 过滤名单，v15 脚本调用）
+            "susfs_prio" to "/data/adb/kpm-tool/susfs_prio",
             // 音量键救机：公共 post-fs-data.d 阶段先于所有模块执行，按住音量下 2~3 秒即禁用全部模块
             "00-volkey-rescue.sh" to "/data/adb/post-fs-data.d/00-volkey-rescue.sh",
             // FinaSU 特性兜底（selinux_hide 等），放 boot-completed 阶段最后执行
