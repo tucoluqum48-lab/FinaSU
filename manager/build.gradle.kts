@@ -27,7 +27,7 @@ fun getGitDescribe(): String {
 
 fun getVersionCode(): Int {
     val commitCount = getGitCommitCount()
-    return 33442  // FIXED_MANAGER_VERSION
+    return 33447  // FIXED_MANAGER_VERSION
 }
 
 fun getVersionName(): String {
