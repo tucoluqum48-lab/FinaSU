@@ -31,5 +31,5 @@ fun getVersionCode(): Int {
 }
 
 fun getVersionName(): String {
-    return "v2.2.1"  // FIXED_MANAGER_VERSION
+    return "v2.2.2"  // FIXED_MANAGER_VERSION
 }
